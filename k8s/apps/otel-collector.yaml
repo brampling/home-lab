@@ -1,10 +1,12 @@
 # ArgoCD Application: OpenTelemetry Collector — the cluster's INGEST POINT for
 # telemetry from outside the cluster, on a fixed LAN IP.
 #
-#   192.168.50.24  514/udp   syslog (Asus router: Administration > System Log >
-#                            Remote Log Server). Many Asus firmwares always send
-#                            to 514, so the Service maps 514 -> container 5514;
-#                            5514 is unprivileged, so no extra capabilities.
+#   192.168.50.24  514/udp   syslog, RFC 3164 (Asus router: Administration >
+#                            System Log > Remote Log Server; the SMLIGHT
+#                            SLZB-MR4U's syslog setting). Many Asus firmwares
+#                            always send to 514, so the Service maps 514 ->
+#                            container 5514; 5514 is unprivileged, so no extra
+#                            capabilities.
 #   192.168.50.24  4317/4318 OTLP gRPC/HTTP, for any other LAN sender.
 #
 # It also PULLS: the Fronius inverter's Solar API, every 15 s, through
@@ -22,9 +24,10 @@
 #   - VictoriaLogs: native OTLP log ingest (k8s/apps/victoria-logs.yaml).
 #
 # Two pipelines on purpose: logs/syslog sets per-sender identity (the AiMesh's
-# three boxes aggregate into one service.name with host.name for drill-down; any
-# other sender defaults to its own hostname), while the plain logs pipeline passes
-# OTLP senders through untouched — they set their own service.name.
+# three boxes aggregate into one service.name with host.name for drill-down; the
+# SLZB-MR4U is home-automation/slzb-mr4u; any other sender defaults to its own
+# hostname), while the plain logs pipeline passes OTLP senders through untouched —
+# they set their own service.name.
 #
 # Stateless, so prune is safe and failover needs no volume. No hostNetwork: this
 # one gets its traffic through the LoadBalancer, so the namespace stays on the
@@ -356,6 +359,20 @@ spec:
                             - set(resource.attributes["host.id"], "e8:9c:25:84:0c:08") where resource.attributes["hostname"] == "RT-AX88U_Pro-0C08-DE9AE31-C"
                             - set(resource.attributes["host.id"], "f0:2f:74:c8:1c:10") where resource.attributes["hostname"] == "RT-AX88U-1C10-DE9AE31-R"
                             - set(resource.attributes["host.id"], "4c:ed:fb:9e:72:00") where resource.attributes["hostname"] == "RT-AC88U-7200-DE9AE31-R"
+                            # SMLIGHT SLZB-MR4U, the Zigbee + Thread coordinator
+                            # (192.168.50.149). Home Assistant drives both of its
+                            # radios, so it goes in home-automation, next to
+                            # home-assistant, not in network. host.name and
+                            # service.instance.id stay its hostname (above).
+                            # host.id is the MAC that SLZB-OS and HA's smlight
+                            # integration report (the ESP32's base MAC); DHCP and
+                            # ARP see the Ethernet MAC derived from it,
+                            # 52:78:7d:d7:1b:24. SLZB-OS v3.4.6 sends RFC 3164
+                            # with a fixed <134> (local0.info), so every line is
+                            # INFO whatever its real level.
+                            - set(resource.attributes["service.name"], "slzb-mr4u") where resource.attributes["hostname"] == "SLZB-MR4U"
+                            - set(resource.attributes["service.namespace"], "home-automation") where resource.attributes["hostname"] == "SLZB-MR4U"
+                            - set(resource.attributes["host.id"], "50:78:7d:d7:1b:24") where resource.attributes["hostname"] == "SLZB-MR4U"
                             # Now duplicated by host.name (last: the statements
                             # above read it).
                             - delete_key(resource.attributes, "hostname")

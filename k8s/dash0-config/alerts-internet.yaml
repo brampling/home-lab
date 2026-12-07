@@ -1,0 +1,92 @@
+# Dash0 check rules for the internet path, synced by the operator (Dash0 names
+# them "<group> - <alert>"). Notifications: the "Blair Personal email" channel,
+# set once at the top so every rule inherits it.
+#
+# Source: the probers in k8s/netprobe/ (see dashboard-internet.yaml for the
+# labels). Each rule only fires when the LAN side is healthy, so it points past
+# the router: packet loss needs the router hop clean, router DNS failing needs
+# public DNS working. The two sides carry different labels, hence `and on()`.
+#
+# Thresholds chosen by Blair on 2026-12-07 after a week of probe data: loss median
+# and p95 were 0% on every hop, the worst hour was 0.44% on both anchors, the one
+# ISP blip (~20 s) reached 2.7% over 15 minutes, and router DNS answered 100%.
+# None of these rules would have emailed that week.
+#
+# During a full outage no samples reach Dash0 (the collector retries for ~5 min),
+# so loss shows up once data flows again: the counters are cumulative.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+    name: internet-path-alerts
+    namespace: dash0-config
+    annotations:
+        argocd.argoproj.io/sync-wave: "1"
+        # Blair Personal email
+        dash0.com/notification-channel-ids: 0108eeaf-2e2d-4a55-a70b-21fa9915bef2
+spec:
+    groups:
+        # Every minute: the longest look-back here is 1h, under the 1h10m beyond
+        # which Dash0 requires an interval of at least 5m.
+        - name: Internet path
+          interval: 1m
+          rules:
+              # Loss is judged on BOTH public anchors together (the lower of 1.1.1.1
+              # and 9.9.9.9), so one anchor's own trouble doesn't alert. A Dash0 rule
+              # substitutes only the threshold into one fixed expression, so degraded
+              # (1h) and critical (15m) need different look-backs and are two rules:
+              # this one is degraded only. > 1% for an hour is over twice the worst
+              # hour seen (0.44%).
+              - alert: Sustained packet loss
+                expr: >-
+                    (min(100 * (1 - sum by (host) (increase(smokeping_response_duration_seconds_count{hop="internet"}[1h]))
+                    / sum by (host) (increase({otel_metric_name="smokeping_requests_total", hop="internet"}[1h]))))
+                    > $__threshold)
+                    and on()
+                    (100 * (1 - sum by (host) (increase(smokeping_response_duration_seconds_count{hop="router"}[1h]))
+                    / sum by (host) (increase({otel_metric_name="smokeping_requests_total", hop="router"}[1h])))
+                    < 1)
+                annotations:
+                    summary: 'Internet packet loss: {{ $value | printf "%.1f" }}% over the last hour'
+                    description: >-
+                        Both 1.1.1.1 and 9.9.9.9 lost more than 1% of pings over the last hour while the
+                        router lost under 1%, so the loss is past the router: cable modem, ISP or beyond.
+                        See the "Internet path" dashboard and the router syslog for WAN link changes.
+                    dash0-threshold-degraded: "1"
+              # The critical half of the loss check, over 15 minutes. 10% is about four
+              # times the ~20 s ISP blip seen in the baseline week (2.7%), so a blip like
+              # that stays quiet. A severe spell usually trips "Sustained packet loss"
+              # too, since 10% of 15 minutes is at least 2.5% of the hour.
+              - alert: Severe packet loss
+                expr: >-
+                    (min(100 * (1 - sum by (host) (increase(smokeping_response_duration_seconds_count{hop="internet"}[15m]))
+                    / sum by (host) (increase({otel_metric_name="smokeping_requests_total", hop="internet"}[15m]))))
+                    > $__threshold)
+                    and on()
+                    (100 * (1 - sum by (host) (increase(smokeping_response_duration_seconds_count{hop="router"}[15m]))
+                    / sum by (host) (increase({otel_metric_name="smokeping_requests_total", hop="router"}[15m])))
+                    < 1)
+                annotations:
+                    summary: 'Internet packet loss: {{ $value | printf "%.0f" }}% over the last 15 minutes'
+                    description: >-
+                        Both 1.1.1.1 and 9.9.9.9 lost more than 10% of pings over the last 15 minutes while
+                        the router lost under 1%: the connection is badly degraded or dropping, past the
+                        router. See the "Internet path" dashboard and the router syslog for WAN link changes.
+                    dash0-threshold-critical: "10"
+              # Lookups of the Dash0 ingress name via the router (dnsmasq, forwarding
+              # to the ISP's resolvers) against the same lookup via 1.1.1.1. Requiring
+              # public DNS above 95% keeps an internet outage from reading as a router
+              # DNS fault. Degraded below 90%, critical below 50% (lower is worse);
+              # router DNS answered 100% in the baseline week.
+              - alert: Router DNS failing
+                expr: >-
+                    (100 * avg_over_time({otel_metric_name="probe_success", check="dns-router"}[15m]) < $__threshold)
+                    and on()
+                    (100 * avg_over_time({otel_metric_name="probe_success", check="dns-public"}[15m]) > 95)
+                annotations:
+                    summary: 'Router DNS answered {{ $value | printf "%.0f" }}% of lookups over the last 15 minutes'
+                    description: >-
+                        DNS lookups through the router (192.168.50.1) are failing while lookups through
+                        1.1.1.1 work, so the fault is the router's dnsmasq or the ISP's resolvers it
+                        forwards to. See the "Internet path" dashboard and the router syslog.
+                    dash0-threshold-degraded: "90"
+                    dash0-threshold-critical: "50"

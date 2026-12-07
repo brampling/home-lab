@@ -1,10 +1,12 @@
 # ArgoCD Application: OpenTelemetry Collector — the cluster's INGEST POINT for
 # telemetry from outside the cluster, on a fixed LAN IP.
 #
-#   192.168.50.24  514/udp   syslog (Asus router: Administration > System Log >
-#                            Remote Log Server). Many Asus firmwares always send
-#                            to 514, so the Service maps 514 -> container 5514;
-#                            5514 is unprivileged, so no extra capabilities.
+#   192.168.50.24  514/udp   syslog, RFC 3164 (Asus router: Administration >
+#                            System Log > Remote Log Server; the SMLIGHT
+#                            SLZB-MR4U's syslog setting). Many Asus firmwares
+#                            always send to 514, so the Service maps 514 ->
+#                            container 5514; 5514 is unprivileged, so no extra
+#                            capabilities.
 #   192.168.50.24  4317/4318 OTLP gRPC/HTTP, for any other LAN sender.
 #
 # It also PULLS: the Fronius inverter's Solar API, every 15 s, through
@@ -22,9 +24,10 @@
 #   - VictoriaLogs: native OTLP log ingest (k8s/apps/victoria-logs.yaml).
 #
 # Two pipelines on purpose: logs/syslog sets per-sender identity (the AiMesh's
-# three boxes aggregate into one service.name with host.name for drill-down; any
-# other sender defaults to its own hostname), while the plain logs pipeline passes
-# OTLP senders through untouched — they set their own service.name.
+# three boxes aggregate into one service.name with host.name for drill-down; the
+# SLZB-MR4U is home-automation/slzb-mr4u; any other sender defaults to its own
+# hostname), while the plain logs pipeline passes OTLP senders through untouched —
+# they set their own service.name.
 #
 # Stateless, so prune is safe and failover needs no volume. No hostNetwork: this
 # one gets its traffic through the LoadBalancer, so the namespace stays on the
@@ -300,6 +303,18 @@ spec:
                                 regex: homeassistant_(state_change|last_updated_time_seconds).*|.+_created|python_.+|process_.+
                                 action: drop
                   processors:
+                    # The syslog receiver batches every line that arrives
+                    # within ~100 ms into ONE resource, whichever box sent it,
+                    # and transform/syslog sets identity on that resource.
+                    # Without this, the last line of a batch relabels the rest:
+                    # the primary's DHCP lines turned up under a mesh node
+                    # whenever the node logged the same client roaming in that
+                    # instant. Regrouping by the parsed hostname first gives every
+                    # sender its own resource (the attribute moves from the
+                    # record onto it). Lines without a hostname keep the
+                    # original resource.
+                    groupbyattrs/syslog:
+                      keys: [hostname]
                     # Fallbacks for anything arriving on the syslog port; the
                     # transform below sets the real identity per sender.
                     resource/syslog:
@@ -313,19 +328,19 @@ spec:
                     transform/syslog:
                       error_mode: ignore
                       log_statements:
-                        # context must be stated: it can't be inferred from
-                        # statements touching both log and resource.
-                        - context: log
+                        # Identity, once per sender: groupbyattrs/syslog has
+                        # already moved hostname onto the resource.
+                        - context: resource
                           statements:
                             # Per semconv: host.name says WHICH box, and
                             # service.instance.id distinguishes instances of one
                             # service. Both belong on the resource, not the record.
-                            - set(resource.attributes["host.name"], attributes["hostname"]) where attributes["hostname"] != nil
-                            - set(resource.attributes["service.instance.id"], attributes["hostname"]) where attributes["hostname"] != nil
+                            - set(resource.attributes["host.name"], resource.attributes["hostname"]) where resource.attributes["hostname"] != nil
+                            - set(resource.attributes["service.instance.id"], resource.attributes["hostname"]) where resource.attributes["hostname"] != nil
                             # Default for an unknown sender: its own hostname
                             # becomes its service, so a switch or NAS added later
                             # is never folded into the mesh below.
-                            - set(resource.attributes["service.name"], attributes["hostname"]) where attributes["hostname"] != nil
+                            - set(resource.attributes["service.name"], resource.attributes["hostname"]) where resource.attributes["hostname"] != nil
                             # The AiMesh is ONE logical service across three boxes,
                             # so mesh-wide views are the default and host.name is
                             # the drill-down. Roles verified 2026-10-02 on the
@@ -333,25 +348,42 @@ spec:
                             # — NOT parsed from the undocumented -C/-R suffix, so an
                             # unlisted or renamed device shows up with no role
                             # instead of being silently mislabelled.
-                            - set(resource.attributes["service.name"], "asus-mesh") where attributes["hostname"] == "RT-AX88U_Pro-0C08-DE9AE31-C" or attributes["hostname"] == "RT-AX88U-1C10-DE9AE31-R" or attributes["hostname"] == "RT-AC88U-7200-DE9AE31-R"
-                            - set(resource.attributes["asus.aimesh.role"], "primary") where attributes["hostname"] == "RT-AX88U_Pro-0C08-DE9AE31-C"
-                            - set(resource.attributes["asus.aimesh.role"], "node") where attributes["hostname"] == "RT-AX88U-1C10-DE9AE31-R" or attributes["hostname"] == "RT-AC88U-7200-DE9AE31-R"
+                            - set(resource.attributes["service.name"], "asus-mesh") where resource.attributes["hostname"] == "RT-AX88U_Pro-0C08-DE9AE31-C" or resource.attributes["hostname"] == "RT-AX88U-1C10-DE9AE31-R" or resource.attributes["hostname"] == "RT-AC88U-7200-DE9AE31-R"
+                            - set(resource.attributes["asus.aimesh.role"], "primary") where resource.attributes["hostname"] == "RT-AX88U_Pro-0C08-DE9AE31-C"
+                            - set(resource.attributes["asus.aimesh.role"], "node") where resource.attributes["hostname"] == "RT-AX88U-1C10-DE9AE31-R" or resource.attributes["hostname"] == "RT-AC88U-7200-DE9AE31-R"
                             # host.id (the MAC, from the same verified mapping)
                             # anchors resource identity above the service triplet,
                             # so identity survives renaming service.name later —
                             # and it makes Dash0 type these as hosts without
                             # hand-setting dash0.resource.type.
-                            - set(resource.attributes["host.id"], "e8:9c:25:84:0c:08") where attributes["hostname"] == "RT-AX88U_Pro-0C08-DE9AE31-C"
-                            - set(resource.attributes["host.id"], "f0:2f:74:c8:1c:10") where attributes["hostname"] == "RT-AX88U-1C10-DE9AE31-R"
-                            - set(resource.attributes["host.id"], "4c:ed:fb:9e:72:00") where attributes["hostname"] == "RT-AC88U-7200-DE9AE31-R"
-                            # The receiver leaves the whole raw line as the body
-                            # ("<13>Oct 2 ... kernel: ...") while also parsing it
-                            # into attributes, so backends show the prefix twice.
-                            # Promote the parsed message, drop the duplicates
-                            # (hostname last — the statements above read it).
-                            - set(body, attributes["message"]) where attributes["message"] != nil
-                            - delete_key(attributes, "message")
-                            - delete_key(attributes, "hostname")
+                            - set(resource.attributes["host.id"], "e8:9c:25:84:0c:08") where resource.attributes["hostname"] == "RT-AX88U_Pro-0C08-DE9AE31-C"
+                            - set(resource.attributes["host.id"], "f0:2f:74:c8:1c:10") where resource.attributes["hostname"] == "RT-AX88U-1C10-DE9AE31-R"
+                            - set(resource.attributes["host.id"], "4c:ed:fb:9e:72:00") where resource.attributes["hostname"] == "RT-AC88U-7200-DE9AE31-R"
+                            # SMLIGHT SLZB-MR4U, the Zigbee + Thread coordinator
+                            # (192.168.50.149). Home Assistant drives both of its
+                            # radios, so it goes in home-automation, next to
+                            # home-assistant, not in network. host.name and
+                            # service.instance.id stay its hostname (above).
+                            # host.id is the MAC that SLZB-OS and HA's smlight
+                            # integration report (the ESP32's base MAC); DHCP and
+                            # ARP see the Ethernet MAC derived from it,
+                            # 52:78:7d:d7:1b:24. SLZB-OS v3.4.6 sends RFC 3164
+                            # with a fixed <134> (local0.info), so every line is
+                            # INFO whatever its real level.
+                            - set(resource.attributes["service.name"], "slzb-mr4u") where resource.attributes["hostname"] == "SLZB-MR4U"
+                            - set(resource.attributes["service.namespace"], "home-automation") where resource.attributes["hostname"] == "SLZB-MR4U"
+                            - set(resource.attributes["host.id"], "50:78:7d:d7:1b:24") where resource.attributes["hostname"] == "SLZB-MR4U"
+                            # Now duplicated by host.name (last: the statements
+                            # above read it).
+                            - delete_key(resource.attributes, "hostname")
+                        # The receiver leaves the whole raw line as the body
+                        # ("<13>Oct 2 ... kernel: ...") while also parsing it
+                        # into attributes, so backends show the prefix twice.
+                        # Promote the parsed message and drop the duplicate.
+                        - context: log
+                          statements:
+                            - set(log.body, log.attributes["message"]) where log.attributes["message"] != nil
+                            - delete_key(log.attributes, "message")
                     # The probes describe the path from the cluster to the
                     # internet, not the prober pods, so all four jobs become ONE
                     # resource: network/internet-path, next to network/asus-mesh.
@@ -511,7 +543,7 @@ spec:
                       # while our own telemetry goes via the operator.
                       logs/syslog:
                         receivers: [syslog]
-                        processors: [memory_limiter, resource/syslog, transform/syslog, batch]
+                        processors: [memory_limiter, groupbyattrs/syslog, resource/syslog, transform/syslog, batch]
                         exporters: [otlp_grpc/dash0-direct, otlp_http/victoria-logs]
                       logs:
                         receivers: [otlp]

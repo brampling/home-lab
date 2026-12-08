@@ -1,0 +1,447 @@
+# Dash0 dashboard: room climate. Synced to Dash0 by the operator (read-only
+# there — edit it here). perses.dev/v1alpha2, the CRD's storage version.
+#
+# Source: Home Assistant's entity states, scraped from /api/prometheus every
+# 60 s by the OTel collector (prometheus/home-assistant) into ONE resource,
+# home-automation/home-assistant. Two gauges:
+#   homeassistant_sensor_temperature_celsius
+#   homeassistant_sensor_humidity_percent
+# Each series carries entity (the HA entity ID) and friendly_name but no area,
+# so every chart picks its sensors by entity. Renaming an entity in HA blanks
+# its line here until the ID below is updated.
+#
+# A room's sensor is its Tapo T315 where it has one (the KE100 radiator
+# thermostats take their temperature from it). Otherwise it's the Bosch radiator
+# thermostat, which reads at the valve and has no humidity. The Gym has only the
+# dehumidifier's own sensors. Left out on purpose: the Living Room's two Bosch
+# thermostats and the Dungeon's fan (both rooms have a T315), the BYD battery's
+# internal temperature (in the Gym area) and the SLZB-MR4U chip temperatures.
+# The Dining Room and the Terrasse have no sensors, so no chart.
+#
+# Dash0 charts have ONE y-axis (dash0Extensions.yAxis only sets its scale), so
+# °C and % share a plain decimal axis and each series name carries its unit.
+# Values are plotted as scraped: they're gauges, and avg() only keeps a series
+# that splits (a friendly_name change, a collector upgrade) as one line.
+# Colours are set per query index: temperature (query 0) is orange, humidity
+# (query 1) blue, on every chart. Keep that order when editing.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+    name: room-climate
+    namespace: dash0-config
+    annotations:
+        argocd.argoproj.io/sync-wave: "1"
+        dash0.com/folder-path: /home-lab
+spec:
+    config:
+        display:
+            name: Room climate
+            description: Temperature and humidity in each room, from Home Assistant's room sensors.
+        duration: 24h
+        panels:
+            dungeon:
+                kind: Panel
+                spec:
+                    display:
+                        name: Dungeon
+                        description: Tapo T315 room sensor.
+                    plugin:
+                        kind: TimeSeriesChart
+                        spec:
+                            legend:
+                                showLegend: true
+                                position: bottom
+                                mode: list
+                            yAxis:
+                                format:
+                                    unit: decimal
+                                    decimalPlaces: 1
+                            querySettings:
+                                - queryIndex: 0
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-12-bg)
+                                - queryIndex: 1
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-5-bg)
+                    queries:
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_temperature_celsius", entity="sensor.dungeon_temperature_sensor_temperature_2"})
+                                      seriesNameFormat: Temperature (°C)
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_humidity_percent", entity="sensor.dungeon_temperature_sensor_humidity_2"})
+                                      seriesNameFormat: Humidity (%)
+            guestBathroom:
+                kind: Panel
+                spec:
+                    display:
+                        name: Guest Bathroom
+                        description: Bosch radiator thermostat. Reads at the valve, no humidity.
+                    plugin:
+                        kind: TimeSeriesChart
+                        spec:
+                            legend:
+                                showLegend: true
+                                position: bottom
+                                mode: list
+                            yAxis:
+                                format:
+                                    unit: decimal
+                                    decimalPlaces: 1
+                            querySettings:
+                                - queryIndex: 0
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-12-bg)
+                    queries:
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_temperature_celsius", entity="sensor.guest_bathroom_temperature"})
+                                      seriesNameFormat: Temperature (°C)
+            guestBedroom:
+                kind: Panel
+                spec:
+                    display:
+                        name: Guest Bedroom
+                        description: Bosch radiator thermostat. Reads at the valve, no humidity.
+                    plugin:
+                        kind: TimeSeriesChart
+                        spec:
+                            legend:
+                                showLegend: true
+                                position: bottom
+                                mode: list
+                            yAxis:
+                                format:
+                                    unit: decimal
+                                    decimalPlaces: 1
+                            querySettings:
+                                - queryIndex: 0
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-12-bg)
+                    queries:
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_temperature_celsius", entity="sensor.guest_bedroom_temperature"})
+                                      seriesNameFormat: Temperature (°C)
+            gym:
+                kind: Panel
+                spec:
+                    display:
+                        name: Gym
+                        description: The Pro Breeze dehumidifier's own sensors, the only ones in the room.
+                    plugin:
+                        kind: TimeSeriesChart
+                        spec:
+                            legend:
+                                showLegend: true
+                                position: bottom
+                                mode: list
+                            yAxis:
+                                format:
+                                    unit: decimal
+                                    decimalPlaces: 1
+                            querySettings:
+                                - queryIndex: 0
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-12-bg)
+                                - queryIndex: 1
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-5-bg)
+                    queries:
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_temperature_celsius", entity="sensor.pro_breeze_20l_compressor_dehumidifier_temperature"})
+                                      seriesNameFormat: Temperature (°C)
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_humidity_percent", entity="sensor.gym_pro_breeze_20l_compressor_dehumidifier_humidity"})
+                                      seriesNameFormat: Humidity (%)
+            kitchen:
+                kind: Panel
+                spec:
+                    display:
+                        name: Kitchen
+                        description: Bosch radiator thermostat. Reads at the valve, no humidity.
+                    plugin:
+                        kind: TimeSeriesChart
+                        spec:
+                            legend:
+                                showLegend: true
+                                position: bottom
+                                mode: list
+                            yAxis:
+                                format:
+                                    unit: decimal
+                                    decimalPlaces: 1
+                            querySettings:
+                                - queryIndex: 0
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-12-bg)
+                    queries:
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_temperature_celsius", entity="sensor.kitchen_temperature"})
+                                      seriesNameFormat: Temperature (°C)
+            livingRoom:
+                kind: Panel
+                spec:
+                    display:
+                        name: Living Room
+                        description: Tapo T315 room sensor.
+                    plugin:
+                        kind: TimeSeriesChart
+                        spec:
+                            legend:
+                                showLegend: true
+                                position: bottom
+                                mode: list
+                            yAxis:
+                                format:
+                                    unit: decimal
+                                    decimalPlaces: 1
+                            querySettings:
+                                - queryIndex: 0
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-12-bg)
+                                - queryIndex: 1
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-5-bg)
+                    queries:
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_temperature_celsius", entity="sensor.living_room_temperature_temperature_2"})
+                                      seriesNameFormat: Temperature (°C)
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_humidity_percent", entity="sensor.living_room_temperature_humidity_2"})
+                                      seriesNameFormat: Humidity (%)
+            mainBathroom:
+                kind: Panel
+                spec:
+                    display:
+                        name: Main Bathroom
+                        description: Bosch radiator thermostat. Reads at the valve, no humidity.
+                    plugin:
+                        kind: TimeSeriesChart
+                        spec:
+                            legend:
+                                showLegend: true
+                                position: bottom
+                                mode: list
+                            yAxis:
+                                format:
+                                    unit: decimal
+                                    decimalPlaces: 1
+                            querySettings:
+                                - queryIndex: 0
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-12-bg)
+                    queries:
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_temperature_celsius", entity="sensor.main_bathroom_temperature"})
+                                      seriesNameFormat: Temperature (°C)
+            mainBedroom:
+                kind: Panel
+                spec:
+                    display:
+                        name: Main Bedroom
+                        description: Tapo T315 room sensor.
+                    plugin:
+                        kind: TimeSeriesChart
+                        spec:
+                            legend:
+                                showLegend: true
+                                position: bottom
+                                mode: list
+                            yAxis:
+                                format:
+                                    unit: decimal
+                                    decimalPlaces: 1
+                            querySettings:
+                                - queryIndex: 0
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-12-bg)
+                                - queryIndex: 1
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-5-bg)
+                    queries:
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_temperature_celsius", entity="sensor.main_bedroom_temperature_temperature_2"})
+                                      seriesNameFormat: Temperature (°C)
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_humidity_percent", entity="sensor.main_bedroom_temperature_humidity_2"})
+                                      seriesNameFormat: Humidity (%)
+            office:
+                kind: Panel
+                spec:
+                    display:
+                        name: Office
+                        description: Tapo T315 room sensor.
+                    plugin:
+                        kind: TimeSeriesChart
+                        spec:
+                            legend:
+                                showLegend: true
+                                position: bottom
+                                mode: list
+                            yAxis:
+                                format:
+                                    unit: decimal
+                                    decimalPlaces: 1
+                            querySettings:
+                                - queryIndex: 0
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-12-bg)
+                                - queryIndex: 1
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-5-bg)
+                    queries:
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_temperature_celsius", entity="sensor.office_temperature_sensor_temperature_2"})
+                                      seriesNameFormat: Temperature (°C)
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_humidity_percent", entity="sensor.office_temperature_sensor_humidity_2"})
+                                      seriesNameFormat: Humidity (%)
+            stairwell:
+                kind: Panel
+                spec:
+                    display:
+                        name: Stairwell
+                        description: Bosch radiator thermostat. Reads at the valve, no humidity.
+                    plugin:
+                        kind: TimeSeriesChart
+                        spec:
+                            legend:
+                                showLegend: true
+                                position: bottom
+                                mode: list
+                            yAxis:
+                                format:
+                                    unit: decimal
+                                    decimalPlaces: 1
+                            querySettings:
+                                - queryIndex: 0
+                                  colorMode: fixed
+                                  colorValue: var(--decorative-12-bg)
+                    queries:
+                        - kind: TimeSeriesQuery
+                          spec:
+                              plugin:
+                                  kind: PrometheusTimeSeriesQuery
+                                  spec:
+                                      query: avg({otel_metric_name="homeassistant_sensor_temperature_celsius", entity="sensor.stairwell_temperature"})
+                                      seriesNameFormat: Temperature (°C)
+        layouts:
+            - kind: Grid
+              spec:
+                  display:
+                      title: Rooms
+                  items:
+                      - x: 0
+                        "y": 0
+                        width: 12
+                        height: 8
+                        content:
+                            "$ref": "#/spec/panels/dungeon"
+                      - x: 12
+                        "y": 0
+                        width: 12
+                        height: 8
+                        content:
+                            "$ref": "#/spec/panels/guestBathroom"
+                      - x: 0
+                        "y": 8
+                        width: 12
+                        height: 8
+                        content:
+                            "$ref": "#/spec/panels/guestBedroom"
+                      - x: 12
+                        "y": 8
+                        width: 12
+                        height: 8
+                        content:
+                            "$ref": "#/spec/panels/gym"
+                      - x: 0
+                        "y": 16
+                        width: 12
+                        height: 8
+                        content:
+                            "$ref": "#/spec/panels/kitchen"
+                      - x: 12
+                        "y": 16
+                        width: 12
+                        height: 8
+                        content:
+                            "$ref": "#/spec/panels/livingRoom"
+                      - x: 0
+                        "y": 24
+                        width: 12
+                        height: 8
+                        content:
+                            "$ref": "#/spec/panels/mainBathroom"
+                      - x: 12
+                        "y": 24
+                        width: 12
+                        height: 8
+                        content:
+                            "$ref": "#/spec/panels/mainBedroom"
+                      - x: 0
+                        "y": 32
+                        width: 12
+                        height: 8
+                        content:
+                            "$ref": "#/spec/panels/office"
+                      - x: 12
+                        "y": 32
+                        width: 12
+                        height: 8
+                        content:
+                            "$ref": "#/spec/panels/stairwell"

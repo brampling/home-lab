@@ -24,6 +24,10 @@ server:
         annotations:
             # Pin the LoadBalancer IP via Cilium LB-IPAM.
             lbipam.cilium.io/ips: "192.168.50.20"
+    # Memory request only: see "Memory requests" at the end of this file.
+    resources:
+        requests:
+            memory: 128Mi
 
 # Security pins (2026-12-18). Chart 9.5.18 ships Argo CD v3.4.3 and Redis
 # 8.2.3. Argo CD v3.4.19 fixes GHSA-32j2-vqvw-hj3m, GHSA-43vj-mr2c-f2gw (both
@@ -46,3 +50,50 @@ redis:
         # these Pi 4s: 8.2.6's bundled RediSearch dies with SIGILL on
         # pre-ARMv8.1 cores (redis/redis#15175).
         tag: 8.2.13-alpine
+    # Memory request only: see "Memory requests" below.
+    resources:
+        requests:
+            memory: 32Mi
+
+# Memory requests (2026-12-18). Every Argo CD pod had `resources: {}`, so
+# none reserved memory, and the v3.4.19 upgrade put five of the seven on pi1,
+# where Talos's OOM controller then killed pods. A request makes each pod
+# count against its node when the scheduler places it. Container working
+# set from Dash0 in MiB, 7-day median / peak since 2026-11-28 (when Dash0
+# began collecting argocd) -> request:
+#   controller      272 / 522 -> 384Mi   notifications  27 / 64 -> 64Mi
+#   repo-server      57 / 300 -> 256Mi   dex            34 / 88 -> 96Mi
+#   server           60 / 113 -> 128Mi   redis           8 / 10 -> 32Mi
+#   applicationset   36 /  62 -> 64Mi
+# repo-server reaches 300 only while a new pod re-clones its git sources.
+# Dex gets 96Mi, not 64Mi: since the upgrade it has run at 54-88 MiB.
+# server and redis have their requests in their blocks above. The chart
+# gives the repo-server and Dex init containers the same request, which
+# doesn't add to what either pod reserves.
+# Requests only, on purpose: a memory limit would turn a normal spike (a
+# repo-server git fetch or Helm render, a controller cache rebuild) into a
+# cgroup OOM kill. No CPU requests or limits either.
+controller:
+    resources:
+        requests:
+            memory: 384Mi
+
+repoServer:
+    resources:
+        requests:
+            memory: 256Mi
+
+applicationSet:
+    resources:
+        requests:
+            memory: 64Mi
+
+notifications:
+    resources:
+        requests:
+            memory: 64Mi
+
+dex:
+    resources:
+        requests:
+            memory: 96Mi

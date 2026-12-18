@@ -35,7 +35,11 @@ spec:
     source:
         repoURL: https://pajikos.github.io/home-assistant-helm-chart/
         chart: home-assistant
-        targetRevision: 0.3.80
+        # The chart's appVersion is the image tag, so this pin is the Home
+        # Assistant version: 0.3.96 = ghcr.io/home-assistant/home-assistant:2026.12.2.
+        # To upgrade HA, move to the chart release whose appVersion is the target.
+        # HA can't downgrade over migrated config: roll back by restoring a backup.
+        targetRevision: 0.3.96
         helm:
             valuesObject:
                 hostNetwork: true

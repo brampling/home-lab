@@ -35,7 +35,12 @@ spec:
     source:
         repoURL: https://bdclark.github.io/helm-charts
         chart: music-assistant
-        targetRevision: 0.4.12
+        # The chart's appVersion is the image tag, so this pin is the Music
+        # Assistant version: 0.5.4 = ghcr.io/music-assistant/server:2.10.16.
+        # To upgrade MA, move to the chart release whose appVersion is the target.
+        # MA doesn't guard downgrades: going back is only safe while the library
+        # database schema is unchanged, otherwise restore /data from a snapshot.
+        targetRevision: 0.5.4
         helm:
             valuesObject:
                 hostNetwork: true

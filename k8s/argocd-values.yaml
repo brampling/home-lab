@@ -2,11 +2,15 @@
 # Exposes the API/UI on the LAN via a Cilium LoadBalancer IP, pinned to
 # 192.168.50.20 (first IP of the lan-pool in k8s/cilium-lb-pool.yaml).
 #
-# Install:
+# Install (keep --version: the image pins below are only valid for 9.5.18):
 #   helm repo add argo https://argoproj.github.io/argo-helm
 #   helm repo update
-#   helm install argocd argo/argo-cd -n argocd --create-namespace \
-#     -f k8s/argocd-values.yaml
+#   helm install argocd argo/argo-cd --version 9.5.18 -n argocd \
+#     --create-namespace -f k8s/argocd-values.yaml
+#
+# Argo CD doesn't manage itself. Apply a change to this file with:
+#   helm upgrade argocd argo/argo-cd --version 9.5.18 -n argocd \
+#     -f k8s/argocd-values.yaml --wait --timeout 10m
 #
 # Access:  https://192.168.50.20   (self-signed cert -> browser warning)
 # User:    admin
@@ -20,3 +24,25 @@ server:
         annotations:
             # Pin the LoadBalancer IP via Cilium LB-IPAM.
             lbipam.cilium.io/ips: "192.168.50.20"
+
+# Security pins (2026-12-18). Chart 9.5.18 ships Argo CD v3.4.3 and Redis
+# 8.2.3. Argo CD v3.4.19 fixes GHSA-32j2-vqvw-hj3m, GHSA-43vj-mr2c-f2gw (both
+# let a repository run commands in the repo-server), and GHSA-w7rw-fg89-2cjf
+# (one unauthenticated request crashes the API server). No argo-helm chart ships a
+# fixed 3.4: the last 3.4 chart (10.2.2) has v3.4.6, and the newest (10.20.12)
+# has v3.6.6, which is still vulnerable. Upstream changed no CRDs or RBAC
+# between v3.4.3 and v3.4.19, so only the images move.
+# Remove both pins when the chart moves to one that ships a fixed Argo CD
+# (v3.6.7 or later) and leave Redis to that chart. Never bump the chart with
+# these pins still here: that runs 3.4 binaries on another release's manifests.
+global:
+    image:
+        tag: v3.4.19
+
+redis:
+    image:
+        # 8.2.6 fixed authenticated remote code execution (CVE-2026-23479 and
+        # others); 8.2.13 is the newest 8.2 patch. Stay at 8.2.7 or later on
+        # these Pi 4s: 8.2.6's bundled RediSearch dies with SIGILL on
+        # pre-ARMv8.1 cores (redis/redis#15175).
+        tag: 8.2.13-alpine

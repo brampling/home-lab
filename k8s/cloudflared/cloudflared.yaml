@@ -45,8 +45,11 @@ spec:
                   # >= 2026.10.2 required: earlier versions trust eight
                   # compromised eMudhra (emSign) intermediates (Cloudflare
                   # advisory, 2026-10-20). 2026.10.4 also allowlists the
-                  # metrics server's debug endpoints (VULN-176088).
-                  image: cloudflare/cloudflared:2026.10.4
+                  # metrics server's debug endpoints (VULN-176088). 2026.11.0
+                  # stops matrix parameters (/public/.;x/../admin) from slipping
+                  # past a path-based Access rule (VULN-170057), and 2026.12.2
+                  # brings Go 1.27.5 and patched x/net.
+                  image: cloudflare/cloudflared:2026.12.2
                   args:
                       - tunnel
                       - --no-autoupdate

@@ -126,10 +126,11 @@ kubectl apply -f k8s/cilium-lb-pool.yaml
 
 ```bash
 # Exposed on the LAN via a Cilium LoadBalancer IP pinned to 192.168.50.20
-# (see k8s/argocd-values.yaml).
+# (see k8s/argocd-values.yaml). Keep the chart version in step with the image
+# pins in that file.
 helm repo add argo https://argoproj.github.io/argo-helm
 helm repo update
-helm install argocd argo/argo-cd -n argocd --create-namespace \
+helm install argocd argo/argo-cd --version 9.5.18 -n argocd --create-namespace \
   -f k8s/argocd-values.yaml --timeout 10m
 
 # Wait for the LoadBalancer IP and pods, then log in:

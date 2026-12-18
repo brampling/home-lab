@@ -68,7 +68,8 @@ spec:
             # its own directory. Fix ownership of just those two, non-recursively.
             initContainers:
                 - name: prepare-share
-                  image: ghcr.io/servercontainers/samba:smbd-only-a3.24.3-s4.23.8-r0
+                  # Same image as the samba container below: bump both together.
+                  image: ghcr.io/servercontainers/samba:smbd-only-a3.25.1-s4.23.14-r0
                   command:
                       - sh
                       - -c
@@ -80,7 +81,11 @@ spec:
                 - name: samba
                   # smbd-only: no avahi/wsdd2 — multicast discovery can't work
                   # behind a LoadBalancer IP anyway; clients use the IP.
-                  image: ghcr.io/servercontainers/samba:smbd-only-a3.24.3-s4.23.8-r0
+                  # >= 4.23.14 required: earlier versions let a session
+                  # reauthenticate as another user, so an anonymous session
+                  # plus a relayed login gets that user's rights
+                  # (CVE-2026-120972).
+                  image: ghcr.io/servercontainers/samba:smbd-only-a3.25.1-s4.23.14-r0
                   env:
                       - name: ACCOUNT_brampling
                         valueFrom:

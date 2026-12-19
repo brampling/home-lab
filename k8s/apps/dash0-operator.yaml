@@ -10,21 +10,25 @@
 #   kubectl -n dash0-system create secret generic dash0-authorization-secret \
 #     --from-literal=token='<YOUR_DASH0_TOKEN>'
 #
-# Webhook certificate: up to 0.157.0 the chart makes a new self-signed CA and
-# serving cert every time it is rendered. Argo CD re-renders whenever its
-# manifest cache expires (24h) or is lost (Redis or repo-server restart, hard
-# refresh), and selfHeal then applied a new CA about once a day. The operator
-# copies the CA into the PersesDashboard CRD only at startup or on a CRD event
-# (about every 10h), so after each rotation the API servers failed every
-# PersesDashboard conversion with x509 errors for up to 10h.
-# ignoreDifferences + RespectIgnoreDifferences=true (Dash0's documented Argo CD
-# settings) keep the live certificate, so it no longer rotates at all. It is
-# valid for 365 days: before it expires, upgrade to chart 0.158.0 or later,
-# where the operator manages its own certificates, and keep these settings for
-# that upgrade as Dash0's Argo CD notes ask. Expiry date:
-#   kubectl get crd dash0monitorings.operator.dash0.com \
-#     -o jsonpath='{.spec.conversion.webhook.clientConfig.caBundle}' \
-#     | base64 -d | openssl x509 -noout -enddate
+# Webhook certificates: since chart 0.158.0 the operator makes and renews them
+# itself. It keeps them in the Secret dash0-operator-webhook-server-cert, which
+# the chart renders empty, so a re-render or sync never changes them. It writes
+# its CA bundle into the caBundle of its five webhook configurations, the
+# dash0monitorings CRD, and the PersesDashboard CRD (see dash0-crds.yaml). The
+# CA is valid for 10 years and is replaced a year before it expires. The serving
+# certificate is valid for a year and is renewed 90 days before it expires,
+# without a restart. Up to 0.157.0 the chart made a new CA on every render, and
+# Argo CD re-renders at least daily, so selfHeal rotated the CA once a day.
+#
+# After the upgrade from 0.155.1, the bundle also trusts the old chart's CA
+# until that CA expires on 2027-12-18, so that a revert keeps working. The old
+# Secret dash0-operator-certificates is no longer part of the app: 0.166.0
+# renders it only through Helm's lookup, which Argo CD does not run. prune is
+# false, so it stays, and the app shows OutOfSync ("requires pruning") until it
+# is deleted by hand. While it exists, reverting to 0.155.1 needs no other step.
+#
+# Do not add the sync options Replace=true or Force=true: they remove the
+# caBundles, and the webhooks fail until the operator writes them again.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -35,7 +39,7 @@ spec:
     source:
         repoURL: https://dash0hq.github.io/dash0-operator
         chart: dash0-operator
-        targetRevision: 0.155.1
+        targetRevision: 0.166.0
         helm:
             valuesObject:
                 operator:
@@ -55,13 +59,21 @@ spec:
     destination:
         server: https://kubernetes.default.svc
         namespace: dash0-system
-    # The nine fields that differ between two renders of chart 0.155.1: the
-    # certificate Secret and every caBundle that trusts its CA.
+    # Dash0's Argo CD settings for installs that began before chart 0.158.0; keep
+    # them after the upgrade. Each entry is a caBundle that the operator writes.
+    # Argo CD renders these objects without one, because the chart fills it in
+    # only through Helm's lookup. Up to 0.155.1 Argo CD applied every caBundle
+    # itself and still owns the field, so without these entries a sync would
+    # remove the operator's CA bundle, and the webhook would fail until the
+    # operator wrote it back.
+    # Left out on purpose:
+    #   - Secret dash0-operator-certificates (/data): the old chart's Secret is
+    #     no longer part of the app (see the top of this file).
+    #   - ValidatingWebhookConfiguration dash0-operator-signal-control-validator,
+    #     which is in Dash0's list: the chart renders it only with signal
+    #     control, which this install doesn't use. An object first created by
+    #     0.158.0 or later never had a caBundle from Argo CD, so it needs no entry.
     ignoreDifferences:
-        - kind: Secret
-          name: dash0-operator-certificates
-          jsonPointers:
-              - /data
         - group: admissionregistration.k8s.io
           kind: MutatingWebhookConfiguration
           name: dash0-operator-injector
@@ -99,7 +111,8 @@ spec:
         syncOptions:
             - CreateNamespace=true
             - ServerSideApply=true   # operator CRDs are large
-            # Without it, any sync would still apply a freshly rendered certificate.
+            # Without it, a sync applies the objects as rendered, without their
+            # caBundle, despite ignoreDifferences.
             - RespectIgnoreDifferences=true
         # Operator collectors need host access; allow privileged in this ns.
         managedNamespaceMetadata:

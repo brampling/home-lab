@@ -24,9 +24,20 @@ talosctl gen secrets -o talos/secrets.yaml
 
 # Base machine configs (controlplane.yaml, worker.yaml, talosconfig) into talos/.
 # The endpoint is the VIP, so kubeconfig/talosconfig point at 192.168.50.10:6443.
+# Kubernetes is pinned, not left to talosctl's default (see the note below).
 talosctl gen config --with-secrets talos/secrets.yaml \
+  --kubernetes-version 1.36.8 \
   "$CLUSTER_NAME" https://192.168.50.10:6443 -o talos
 ```
+
+> Note: never pin Kubernetes below 1.36.3. In 1.36.0–1.36.2 the kubelet leaks
+> memory on every pod sync
+> ([kubernetes/kubernetes#139823](https://github.com/kubernetes/kubernetes/issues/139823)),
+> enough on these Pis for Talos's out-of-memory guard to kill pods. Keep the pin
+> equal to the version the cluster runs. To upgrade a running cluster, check the
+> plan with `talosctl upgrade-k8s --to <version> --dry-run`, then run the same
+> command without `--dry-run`; it rolls one node at a time. After any such
+> upgrade, update the pin here to match.
 
 ## 2. Patch the control plane config
 

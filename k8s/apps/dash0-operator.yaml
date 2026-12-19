@@ -9,6 +9,22 @@
 # The auth token is NOT in git. Create it after the namespace exists:
 #   kubectl -n dash0-system create secret generic dash0-authorization-secret \
 #     --from-literal=token='<YOUR_DASH0_TOKEN>'
+#
+# Webhook certificate: up to 0.157.0 the chart makes a new self-signed CA and
+# serving cert every time it is rendered. Argo CD re-renders whenever its
+# manifest cache expires (24h) or is lost (Redis or repo-server restart, hard
+# refresh), and selfHeal then applied a new CA about once a day. The operator
+# copies the CA into the PersesDashboard CRD only at startup or on a CRD event
+# (about every 10h), so after each rotation the API servers failed every
+# PersesDashboard conversion with x509 errors for up to 10h.
+# ignoreDifferences + RespectIgnoreDifferences=true (Dash0's documented Argo CD
+# settings) keep the live certificate, so it no longer rotates at all. It is
+# valid for 365 days: before it expires, upgrade to chart 0.158.0 or later,
+# where the operator manages its own certificates, and keep these settings for
+# that upgrade as Dash0's Argo CD notes ask. Expiry date:
+#   kubectl get crd dash0monitorings.operator.dash0.com \
+#     -o jsonpath='{.spec.conversion.webhook.clientConfig.caBundle}' \
+#     | base64 -d | openssl x509 -noout -enddate
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -39,6 +55,43 @@ spec:
     destination:
         server: https://kubernetes.default.svc
         namespace: dash0-system
+    # The nine fields that differ between two renders of chart 0.155.1: the
+    # certificate Secret and every caBundle that trusts its CA.
+    ignoreDifferences:
+        - kind: Secret
+          name: dash0-operator-certificates
+          jsonPointers:
+              - /data
+        - group: admissionregistration.k8s.io
+          kind: MutatingWebhookConfiguration
+          name: dash0-operator-injector
+          jsonPointers:
+              - /webhooks/0/clientConfig/caBundle
+        - group: admissionregistration.k8s.io
+          kind: MutatingWebhookConfiguration
+          name: dash0-operator-monitoring-mutating
+          jsonPointers:
+              - /webhooks/0/clientConfig/caBundle
+        - group: admissionregistration.k8s.io
+          kind: MutatingWebhookConfiguration
+          name: dash0-operator-operator-configuration-mutating
+          jsonPointers:
+              - /webhooks/0/clientConfig/caBundle
+        - group: admissionregistration.k8s.io
+          kind: ValidatingWebhookConfiguration
+          name: dash0-operator-monitoring-validator
+          jsonPointers:
+              - /webhooks/0/clientConfig/caBundle
+        - group: admissionregistration.k8s.io
+          kind: ValidatingWebhookConfiguration
+          name: dash0-operator-operator-configuration-validator
+          jsonPointers:
+              - /webhooks/0/clientConfig/caBundle
+        - group: apiextensions.k8s.io
+          kind: CustomResourceDefinition
+          name: dash0monitorings.operator.dash0.com
+          jsonPointers:
+              - /spec/conversion/webhook/clientConfig/caBundle
     syncPolicy:
         automated:
             prune: false
@@ -46,6 +99,8 @@ spec:
         syncOptions:
             - CreateNamespace=true
             - ServerSideApply=true   # operator CRDs are large
+            # Without it, any sync would still apply a freshly rendered certificate.
+            - RespectIgnoreDifferences=true
         # Operator collectors need host access; allow privileged in this ns.
         managedNamespaceMetadata:
             labels:

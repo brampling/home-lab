@@ -34,7 +34,7 @@ spec:
         enabled: false
     filter:
         logs:
-            log_records:
+            log_record:
                 # application-controller, repo-server, server (logfmt)
                 - 'IsMatch(body, "level=info msg=.(Reconciliation completed|Refreshing app status|No status changes|Ignore status for all objects|Skipping auto-sync: application status is Synced|GetRepoObjs stats|Comparing app state|Update successful|started call|finished call|manifest cache hit|Alloc=|invalidated cache for resource)")'
                 # notifications-controller (JSON)

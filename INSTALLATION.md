@@ -24,9 +24,10 @@ talosctl gen secrets -o talos/secrets.yaml
 
 # Base machine configs (controlplane.yaml, worker.yaml, talosconfig) into talos/.
 # The endpoint is the VIP, so kubeconfig/talosconfig point at 192.168.50.10:6443.
-# Kubernetes is pinned, not left to talosctl's default (see the note below).
+# Kubernetes and Talos are pinned, not left to talosctl's defaults (see below).
 talosctl gen config --with-secrets talos/secrets.yaml \
   --kubernetes-version 1.36.8 \
+  --talos-version v1.13 \
   "$CLUSTER_NAME" https://192.168.50.10:6443 -o talos
 ```
 
@@ -38,6 +39,18 @@ talosctl gen config --with-secrets talos/secrets.yaml \
 > plan with `talosctl upgrade-k8s --to <version> --dry-run`, then run the same
 > command without `--dry-run`; it rolls one node at a time. After any such
 > upgrade, update the pin here to match.
+
+> Note: Talos is pinned to v1.13.3 in three places that move together: the
+> installer image in `controlplane-patch.yaml`, the SD boot image link in step
+> 12, and `--talos-version` here. A talosctl newer than the nodes works but
+> warns, and `--talos-version` keeps the config it writes compatible with the
+> nodes: without it, talosctl v1.14 writes a new format that Talos 1.13 rejects.
+> To upgrade Talos, run `talosctl upgrade --image …` one node at a time (as in
+> step 12), then bump all three, and check that the new version's support matrix
+> still lists the pinned Kubernetes version. `--talos-version v1.14` switches to
+> that new format, which `controlplane-patch.yaml` as written conflicts with, so
+> after that bump check step 2's output with
+> `talosctl validate --config talos/cp.yaml --mode metal`.
 
 ## 2. Patch the control plane config
 
@@ -229,9 +242,15 @@ customization:
             - siderolabs/util-linux-tools
 ```
 
-For a FRESH install, download the RPi SD boot image from the factory using this
-schematic so the extensions are present from first boot. To add them to an
-existing cluster, upgrade each node (one at a time):
+For a FRESH install, download the Talos v1.13.3 RPi SD boot image from the
+factory using this schematic, so the extensions are present from first boot:
+
+```bash
+# metal-arm64 is the Pi image: the Raspberry Pi overlay comes from the schematic.
+curl -LO https://factory.talos.dev/image/f8a903f101ce10f686476024898734bb6b36353cc4d41f348514db9004ec0a9d/v1.13.3/metal-arm64.raw.xz
+```
+
+To add them to an existing cluster, upgrade each node (one at a time):
 
 ```bash
 talosctl upgrade -n <node> \

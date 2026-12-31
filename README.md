@@ -56,7 +56,6 @@ The SD card holds only the Talos system (STATE/META).
 │   ├── argocd-values.yaml    # Argo CD Helm values (LAN LoadBalancer)
 │   ├── apps-root.yaml        # app-of-apps root (watches k8s/apps/)
 │   ├── apps/                 # Argo CD Application definitions (GitOps)
-│   │   ├── book-lab.yaml             # (manifests in its own repo)
 │   │   ├── cloudflared.yaml
 │   │   ├── dash0-config.yaml         # Dash0 dashboards + check rules as code
 │   │   ├── dash0-crds.yaml           # PrometheusRule + PersesDashboard CRDs

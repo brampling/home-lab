@@ -69,7 +69,7 @@ spec:
             initContainers:
                 - name: prepare-share
                   # Same image as the samba container below: bump both together.
-                  image: ghcr.io/servercontainers/samba:smbd-only-a3.25.1-s4.23.14-r0
+                  image: ghcr.io/servercontainers/samba:smbd-only-a3.25.1-s4.23.15-r0
                   command:
                       - sh
                       - -c
@@ -81,11 +81,11 @@ spec:
                 - name: samba
                   # smbd-only: no avahi/wsdd2 — multicast discovery can't work
                   # behind a LoadBalancer IP anyway; clients use the IP.
-                  # >= 4.23.14 required: earlier versions let a session
-                  # reauthenticate as another user, so an anonymous session
-                  # plus a relayed login gets that user's rights
-                  # (CVE-2026-120972).
-                  image: ghcr.io/servercontainers/samba:smbd-only-a3.25.1-s4.23.14-r0
+                  # >= 4.23.15 required: earlier versions let anyone who can
+                  # reach the share read server memory without logging in,
+                  # including `brampling`'s password hash, which is enough to
+                  # log in and write (CVE-2026-125632).
+                  image: ghcr.io/servercontainers/samba:smbd-only-a3.25.1-s4.23.15-r0
                   env:
                       - name: ACCOUNT_brampling
                         valueFrom:
